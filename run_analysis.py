@@ -1,0 +1,94 @@
+"""Full analysis on synthetic data: explore -> compare models -> choose threshold -> next steps."""
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+from fraud.data import generate
+from fraud.decision import action_bands, outcome_table, threshold_sweep
+from fraud.explore import correlations, null_share
+from fraud.models import compare, out_of_fold_scores
+from fraud.next_steps import best_box_per_cluster, cluster_kpis, preauth_simulation, tree_rules
+
+OUT = Path("results"); OUT.mkdir(exist_ok=True)
+BLUE, ORANGE, GREY = "#257de0", "#f47230", "#8a8a8a"
+md = []
+df = generate()
+md += [f"# Results (synthetic data: {len(df):,} customers, {df['ftc'].mean():.0%} fail-to-charge)", ""]
+
+# 1. data quality and correlations
+md += ["## 1. Third-party data: quality and correlation", "", "| Bureau field | Missing |", "|---|---|"]
+md += [f"| {k} | {v:.0%} |" for k, v in null_share(df).items()]
+corr = correlations(df)
+md += ["", "Spearman correlation with fail-to-charge (FTC), first-box value (AOV) and 6-month LTV:", "",
+       "| Feature | FTC | AOV | LTV M6 |", "|---|---|---|---|"]
+md += [f"| {i} | {r.ftc:+.2f} | {r.aov:+.2f} | {r.ltv_m6:+.2f} |" for i, r in corr.iterrows()]
+fig, ax = plt.subplots(figsize=(6.5, 4.5), dpi=150)
+im = ax.imshow(corr.values, cmap="RdBu_r", vmin=-0.5, vmax=0.5)
+ax.set_xticks(range(3), ["FTC", "AOV", "LTV M6"]); ax.set_yticks(range(len(corr)), corr.index)
+for i in range(len(corr)):
+    for j in range(3):
+        ax.text(j, i, f"{corr.values[i, j]:+.2f}", ha="center", va="center", fontsize=8)
+ax.set_title("Correlation of each feature with outcomes", fontsize=10)
+fig.colorbar(im, ax=ax, shrink=0.8); fig.tight_layout(); fig.savefig(OUT / "correlations.png")
+
+# 2. model comparison
+cmp = compare(df)
+md += ["", "## 2. Model comparison (5-fold cross-validation, threshold 0.5)", "",
+       "| Features | Model | Coverage | Accuracy | AUC | Precision | Recall |", "|---|---|---|---|---|---|---|"]
+md += [f"| {r.features} | {r.model} | {r.coverage:.0%} | {r.accuracy:.3f} ± {r.accuracy_std:.3f} | {r.auc:.3f} | {r.precision:.2f} | {r.recall:.2f} |"
+       for r in cmp.itertuples()]
+fig, ax = plt.subplots(figsize=(7, 4), dpi=150)
+for model, color in zip(cmp["model"].unique(), ["#257de0", "#f47230", "#00b894", "#f2a600", "#6a4ce2"]):
+    s = cmp[cmp["model"] == model]
+    ax.plot(s["features"], s["auc"], marker="o", lw=2, color=color, label=model.replace("_", " "))
+ax.set_ylabel("AUC (higher is better)"); ax.set_title("Model quality by feature set", fontsize=10)
+ax.legend(frameon=False, fontsize=8); ax.spines[["top", "right"]].set_visible(False)
+fig.tight_layout(); fig.savefig(OUT / "model_comparison.png")
+
+# 3. threshold choice on money
+scored = out_of_fold_scores(df, "V5", "xgboost")
+sweep = threshold_sweep(scored)
+best = sweep.loc[sweep["margin_vs_ship_all"].idxmax()]
+md += ["", "## 3. Choosing the threshold on margin (XGBoost, V5)", "",
+       "| Hold if p ≥ | Customers held | Precision | Recall | Margin vs. shipping everyone | Unpaid balance |",
+       "|---|---|---|---|---|---|"]
+md += [f"| {r.threshold:.0%} | {r.held_share:.1%} | {r.precision:.2f} | {r.recall:.2f} | ${r.margin_vs_ship_all:+,.0f} | ${r.unpaid_balance:,.0f} |"
+       for r in sweep.itertuples() if r.threshold in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)]
+md += ["", f"Best threshold on margin: **{best.threshold:.0%}** (holds {best.held_share:.0%} of customers, "
+       f"+${best.margin_vs_ship_all:,.0f} margin vs. shipping everyone).", "",
+       "Outcome by confusion-matrix cell at that threshold:", "",
+       "| Cell | Customers | AOV | Margin | Unpaid balance |", "|---|---|---|---|---|"]
+md += [f"| {i} | {int(r.customers):,} | ${r.aov:,.0f} | ${r.margin:,.0f} | ${r.outstanding:,.0f} |" for i, r in outcome_table(scored, best.threshold).iterrows()]
+bands = action_bands(scored, check_from=0.3, block_from=0.6)
+md += ["", "Three-way policy:", "", "| Action | Share | Actual FTC rate | Avg margin |", "|---|---|---|---|"]
+md += [f"| {i} | {r.share:.0%} | {r.ftc_rate:.0%} | ${r.avg_margin:,.0f} |" for i, r in bands.iterrows()]
+fig, ax = plt.subplots(figsize=(7, 4), dpi=150)
+ax.plot(sweep["threshold"], sweep["margin_vs_ship_all"] / 1000, color=BLUE, lw=2, marker="o", ms=4)
+ax.axhline(0, color=GREY, lw=0.8); ax.axvline(best.threshold, color=ORANGE, lw=1, ls="--")
+ax.annotate(f"best: {best.threshold:.0%}", (best.threshold, best.margin_vs_ship_all / 1000), xytext=(8, -16),
+            textcoords="offset points", fontsize=8, color=ORANGE)
+ax.set_xlabel("Don't ship when FTC probability ≥"); ax.set_ylabel("Margin vs. shipping everyone ($k)")
+ax.set_title("Holding risky customers: margin gained by threshold", fontsize=10)
+ax.spines[["top", "right"]].set_visible(False); fig.tight_layout(); fig.savefig(OUT / "threshold.png")
+
+# 4. next steps
+rules = tree_rules(df, ["payment_risk_score", "nb_card_tries", "credit_risk_score"])
+md += ["", "## 4. Next steps", "", "### Simple rules (depth-2 decision tree)", "",
+       "| Rule | Share of customers | FTC rate |", "|---|---|---|"]
+md += [f"| {r.rule} | {r.share:.0%} | {r.ftc_rate:.0%} |" for r in rules.itertuples()]
+md += ["",
+       "### Pre-authorisation for risky customers", "",
+       "| Pre-authorise | Checked | FTC rate of shipped | Margin vs. no pre-auth | Unpaid balance |", "|---|---|---|---|---|"]
+md += [f"| {r.preauth_from} | {r.checked_share:.0%} | {r.ftc_rate_shipped:.1%} | ${r.margin_vs_no_preauth:+,.0f} | ${r.unpaid_balance:,.0f} |"
+       for r in preauth_simulation(scored).itertuples()]
+md += ["", "### Customer Quality Score (CQS) clusters", "", "| Cluster | Share | FTC rate | AOV | Margin | LTV M6 |", "|---|---|---|---|---|---|"]
+md += [f"| {i} | {r.share:.0%} | {r.ftc_rate:.0%} | ${r.aov:,.0f} | ${r.margin:,.0f} | ${r.ltv_m6:,.0f} |" for i, r in cluster_kpis(scored).iterrows()]
+md += ["", "### Box composition by cluster (simulation, illustrative assumptions)", "",
+       "| Cluster | Base box | Base margin | Best box | Best margin | Uplift |", "|---|---|---|---|---|---|"]
+md += [f"| {r.cluster} | {r.base_box} | ${r.base_margin:,.1f} | {r.best_box} | ${r.best_margin:,.1f} | {f"{r.uplift:+.0%}" if r.base_margin > 0 else "loss reduced"} |"
+       for r in best_box_per_cluster().itertuples()]
+(OUT / "results.md").write_text("\n".join(md) + "\n")
+print("\n".join(md))

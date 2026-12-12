@@ -1,0 +1,126 @@
+# Results (synthetic data: 40,000 customers, 30% fail-to-charge)
+
+## 1. Third-party data: quality and correlation
+
+| Bureau field | Missing |
+|---|---|
+| household_segment | 10% |
+| has_credit_card | 10% |
+| credit_risk_score | 13% |
+| income_range | 13% |
+| online_frequent_shopper | 23% |
+| spend_range_apparel | 30% |
+
+Spearman correlation with fail-to-charge (FTC), first-box value (AOV) and 6-month LTV:
+
+| Feature | FTC | AOV | LTV M6 |
+|---|---|---|---|
+| household_segment | -0.31 | +0.46 | +0.44 |
+| income_range | -0.29 | +0.42 | +0.40 |
+| spend_range_apparel | -0.24 | +0.35 | +0.34 |
+| age | -0.16 | +0.24 | +0.23 |
+| has_credit_card | -0.16 | +0.23 | +0.22 |
+| online_frequent_shopper | -0.05 | +0.07 | +0.08 |
+| nb_card_tries | +0.18 | -0.25 | -0.24 |
+| payment_risk_score | +0.25 | -0.37 | -0.34 |
+| credit_risk_score | +0.26 | -0.39 | -0.37 |
+
+## 2. Model comparison (5-fold cross-validation, threshold 0.5)
+
+| Features | Model | Coverage | Accuracy | AUC | Precision | Recall |
+|---|---|---|---|---|---|---|
+| V1 | logistic_regression | 100% | 0.721 ± 0.003 | 0.696 | 0.59 | 0.21 |
+| V1 | knn | 100% | 0.717 ± 0.002 | 0.680 | 0.57 | 0.22 |
+| V1 | decision_tree | 100% | 0.716 ± 0.002 | 0.685 | 0.57 | 0.22 |
+| V1 | random_forest | 100% | 0.721 ± 0.002 | 0.698 | 0.60 | 0.20 |
+| V1 | xgboost | 100% | 0.721 ± 0.001 | 0.698 | 0.59 | 0.23 |
+| V2 | logistic_regression | 85% | 0.728 ± 0.003 | 0.724 | 0.60 | 0.29 |
+| V2 | knn | 85% | 0.724 ± 0.005 | 0.709 | 0.58 | 0.30 |
+| V2 | decision_tree | 85% | 0.723 ± 0.003 | 0.698 | 0.60 | 0.24 |
+| V2 | random_forest | 85% | 0.727 ± 0.003 | 0.718 | 0.61 | 0.25 |
+| V2 | xgboost | 85% | 0.727 ± 0.002 | 0.718 | 0.60 | 0.27 |
+| V3 | logistic_regression | 72% | 0.728 ± 0.004 | 0.723 | 0.60 | 0.29 |
+| V3 | knn | 72% | 0.722 ± 0.003 | 0.708 | 0.57 | 0.29 |
+| V3 | decision_tree | 72% | 0.722 ± 0.004 | 0.699 | 0.60 | 0.23 |
+| V3 | random_forest | 72% | 0.726 ± 0.003 | 0.719 | 0.61 | 0.24 |
+| V3 | xgboost | 72% | 0.726 ± 0.003 | 0.717 | 0.60 | 0.28 |
+| V4 | logistic_regression | 56% | 0.726 ± 0.007 | 0.726 | 0.59 | 0.29 |
+| V4 | knn | 56% | 0.720 ± 0.006 | 0.711 | 0.57 | 0.29 |
+| V4 | decision_tree | 56% | 0.717 ± 0.002 | 0.700 | 0.56 | 0.28 |
+| V4 | random_forest | 56% | 0.724 ± 0.004 | 0.721 | 0.60 | 0.24 |
+| V4 | xgboost | 56% | 0.724 ± 0.003 | 0.719 | 0.59 | 0.28 |
+| V5 | logistic_regression | 56% | 0.732 ± 0.005 | 0.737 | 0.60 | 0.31 |
+| V5 | knn | 56% | 0.725 ± 0.006 | 0.718 | 0.59 | 0.28 |
+| V5 | decision_tree | 56% | 0.719 ± 0.004 | 0.704 | 0.57 | 0.26 |
+| V5 | random_forest | 56% | 0.730 ± 0.006 | 0.734 | 0.63 | 0.25 |
+| V5 | xgboost | 56% | 0.732 ± 0.006 | 0.733 | 0.60 | 0.31 |
+
+## 3. Choosing the threshold on margin (XGBoost, V5)
+
+| Hold if p ≥ | Customers held | Precision | Recall | Margin vs. shipping everyone | Unpaid balance |
+|---|---|---|---|---|---|
+| 20% | 64.2% | 0.40 | 0.85 | $-177,941 | $72,474 |
+| 30% | 43.8% | 0.47 | 0.68 | $-69,448 | $149,770 |
+| 40% | 27.6% | 0.53 | 0.49 | $-14,425 | $224,593 |
+| 50% | 15.6% | 0.60 | 0.31 | $+8,465 | $287,939 |
+| 60% | 8.0% | 0.66 | 0.18 | $+10,147 | $333,979 |
+| 70% | 3.6% | 0.74 | 0.09 | $+8,362 | $360,944 |
+| 80% | 1.2% | 0.83 | 0.03 | $+3,616 | $376,599 |
+
+Best threshold on margin: **55%** (holds 11% of customers, +$10,223 margin vs. shipping everyone).
+
+Outcome by confusion-matrix cell at that threshold:
+
+| Cell | Customers | AOV | Margin | Unpaid balance |
+|---|---|---|---|---|
+| FN (ship, fails) | 5,122 | $103,662 | $-126,445 | $313,177 |
+| FP (hold, would pay) | 940 | $60,558 | $24,386 | $0 |
+| TN (ship, pays) | 14,685 | $1,373,062 | $645,708 | $0 |
+| TP (hold, would fail) | 1,607 | $23,804 | $-34,609 | $70,708 |
+
+Three-way policy:
+
+| Action | Share | Actual FTC rate | Avg margin |
+|---|---|---|---|
+| don't ship | 8% | 66% | $-6 |
+| extra check | 36% | 42% | $10 |
+| ship | 56% | 17% | $35 |
+
+## 4. Next steps
+
+### Simple rules (depth-2 decision tree)
+
+| Rule | Share of customers | FTC rate |
+|---|---|---|
+| credit_risk_score > 650.5 and payment_risk_score > 25.5 | 21% | 50% |
+| credit_risk_score > 650.5 and payment_risk_score <= 25.5 | 23% | 34% |
+| credit_risk_score <= 650.5 and payment_risk_score > 23.5 | 16% | 32% |
+| credit_risk_score <= 650.5 and payment_risk_score <= 23.5 | 40% | 17% |
+
+### Pre-authorisation for risky customers
+
+| Pre-authorise | Checked | FTC rate of shipped | Margin vs. no pre-auth | Unpaid balance |
+|---|---|---|---|---|
+| everyone | 100% | 17.2% | $+48,237 | $173,912 |
+| p ≥ 30% | 44% | 21.7% | $+46,475 | $256,320 |
+| p ≥ 40% | 28% | 24.2% | $+34,069 | $297,288 |
+| p ≥ 50% | 16% | 26.5% | $+21,931 | $332,262 |
+| no one | 0% | 30.1% | $+0 | $383,886 |
+
+### Customer Quality Score (CQS) clusters
+
+| Cluster | Share | FTC rate | AOV | Margin | LTV M6 |
+|---|---|---|---|---|---|
+| Q1 | 18% | 9% | $102 | $47 | $229 |
+| Q2 | 23% | 19% | $83 | $32 | $173 |
+| Q3 | 38% | 32% | $64 | $19 | $128 |
+| Q4 | 21% | 57% | $39 | $-0 | $70 |
+
+### Box composition by cluster (simulation, illustrative assumptions)
+
+| Cluster | Base box | Base margin | Best box | Best margin | Uplift |
+|---|---|---|---|---|---|
+| Q1 | 7 items: 3 low / 4 mid | $62.9 | 8 items: 0 low / 5 mid / 3 high | $93.4 | +49% |
+| Q2 | 7 items: 3 low / 4 mid | $50.5 | 8 items: 0 low / 5 mid / 3 high | $69.3 | +37% |
+| Q3 | 7 items: 3 low / 4 mid | $28.2 | 8 items: 0 low / 8 mid / 0 high | $35.4 | +25% |
+| Q4 | 7 items: 3 low / 4 mid | $-6.0 | 5 items: 5 low / 0 mid / 0 high | $-1.9 | loss reduced |
