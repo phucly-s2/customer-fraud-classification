@@ -92,3 +92,43 @@ md += [f"| {r.cluster} | {r.base_box} | ${r.base_margin:,.1f} | {r.best_box} | $
        for r in best_box_per_cluster().itertuples()]
 (OUT / "results.md").write_text("\n".join(md) + "\n")
 print("\n".join(md))
+
+# 5. scenarios and sensitivity
+from fraud.scenarios import scenario_table, sensitivity, threshold_grid
+
+table, pct = scenario_table(scored)
+md += ["", "## 5. Scenario analysis (% change vs. base case)", "",
+       "Population: discounted-fee cohorts the model can score. Higher-fee scenario assumes half the acquisition "
+       "with the customer mix of full-price cohorts.", "",
+       "| Scenario | Customers | Revenue | Margin | AOV | Margin per customer | Unpaid balance | 6-month LTV |",
+       "|---|---|---|---|---|---|---|---|"]
+for name, r in pct.iterrows():
+    if name.startswith("Base"):
+        b = table.loc[name]
+        md.append(f"| {name} | {b.customers:,.0f} | ${b.revenue/1e3:,.0f}k | ${b.margin/1e3:,.0f}k | ${b.aov:,.0f} | ${b.aom:,.0f} | "
+                  f"${b.unpaid_balance/1e3:,.0f}k | ${b.ltv_m6_total/1e3:,.0f}k |")
+    else:
+        md.append(f"| {name} | {r.customers:+.0%} | {r.revenue:+.0%} | **{r.margin:+.0%}** | {r.aov:+.0%} | {r.aom:+.0%} | "
+                  f"{r.unpaid_balance:+.0%} | {r.ltv_m6_total:+.0%} |")
+fig, ax = plt.subplots(figsize=(8, 4.2), dpi=150)
+names = [n for n in pct.index if not n.startswith("Base")]
+x = np.arange(len(names))
+for i, (col, color, lab) in enumerate([("revenue", BLUE, "Revenue"), ("margin", ORANGE, "Margin"), ("unpaid_balance", "#00b894", "Unpaid balance")]):
+    ax.bar(x + (i - 1) * 0.26, pct.loc[names, col] * 100, 0.26, color=color, label=lab)
+ax.axhline(0, color=GREY, lw=0.8)
+ax.set_xticks(x, [n.replace("Discounted fee + ", "").replace(" (50% of volume)", "\n(50% volume)") for n in names], fontsize=8)
+ax.set_ylabel("% change vs. base case"); ax.set_title("Scenarios vs. base case (discounted fee, ship everyone)", fontsize=10)
+ax.legend(frameon=False, fontsize=8); ax.spines[["top", "right"]].set_visible(False)
+fig.tight_layout(); fig.savefig(OUT / "scenarios.png")
+
+sens = sensitivity(scored, best.threshold)
+md += ["", f"## 6. Sensitivity of the model's margin gain (hold p ≥ {best.threshold:.0%}, assumptions ±20%)", "",
+       "| Assumption | -20% | Base | +20% |", "|---|---|---|---|"]
+md += [f"| {i} | ${r['-20%']:,.0f} ({r['-20%']/r.base-1:+.0%}) | ${r.base:,.0f} | ${r['+20%']:,.0f} ({r['+20%']/r.base-1:+.0%}) |"
+       for i, r in sens.iterrows()]
+grid = threshold_grid(scored)
+md += ["", "Margin gain by threshold when the share of non-payers changes:", "",
+       "| Non-payers | " + " | ".join(grid.columns) + " |", "|---|" + "---|" * len(grid.columns)]
+md += [f"| {i} | " + " | ".join(f"${v:,.0f}" for v in r) + " |" for i, r in grid.iterrows()]
+(OUT / "results.md").write_text("\n".join(md) + "\n")
+print("\n".join(md[-25:]))

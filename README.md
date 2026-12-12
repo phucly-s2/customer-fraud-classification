@@ -1,6 +1,6 @@
 # Customer Fraud / Fail-to-Charge Classification
 
-Predicts, **before the first box is shipped**, how likely a new subscription customer is to never pay for what they keep (fraud or fail-to-charge, "FTC"). It then turns that probability into business decisions: ship, add a payment check, or hold. It also feeds a **Customer Quality Score** used to personalize the box.
+Predicts, **before the first box is shipped**, how likely a new subscription customer is to never pay for what they keep (fraud or fail-to-charge, "FTC"). It then turns that probability into business decisions and tests them under different scenarios: ship, add a payment check, or hold. It also feeds a **Customer Quality Score** used to personalize the box.
 
 > Rebuilt from scratch on **synthetic data** (`fraud/data.py`). No company data, customer data or third-party bureau data is included.
 
@@ -55,6 +55,27 @@ Holding too many customers destroys value: below about 45%, too many good custom
 - **Customer Quality Score (CQS):** four clusters built from FTC probability, payment checks and income/spend data. Q1 has a 9% FTC rate and $229 LTV; Q4 has a 57% FTC rate and $70 LTV.
 - **Box composition per cluster:** a simulation of box size and price mix. Best customers (Q1/Q2) earn more from 8 items with more mid and high-price products. Risky customers (Q4) lose less with fewer, cheaper items.
 
+### 5. Scenario and sensitivity analysis (`fraud/scenarios.py`)
+Every option is expressed as a **% change vs. the base case** (discounted sign-up fee, ship to everyone):
+
+| Scenario | Customers | Revenue | Margin | Margin per customer | Unpaid balance |
+|---|---|---|---|---|---|
+| Higher sign-up fee (50% of volume) | -50% | -39% | **-18%** | +64% | -68% |
+| Discounted fee + hold p ≥ 70% | -6% | -2% | **+4%** | +11% | -9% |
+| Discounted fee + hold p ≥ 60% | -13% | -6% | **+5%** | +21% | -18% |
+| Discounted fee + hold p ≥ 50% | -25% | -14% | **+4%** | +38% | -34% |
+| Discounted fee + hold p ≥ 40% | -42% | -28% | **-5%** | +63% | -53% |
+| Discounted fee + hold p ≥ 30% | -61% | -47% | **-23%** | +96% | -73% |
+
+![Scenarios](results/scenarios.png)
+
+**What it shows:**
+- Raising the fee improves every per-customer KPI, but the lost volume costs 18% of total margin.
+- Keeping the discounted fee and holding only the riskiest customers (p ≥ 50–60%) **grows total margin by about 5%** while cutting unpaid balances by 18–34%.
+- Lower thresholds look great per customer (+96% margin per customer at 30%) but lose too much volume. The trade-off is between **average KPIs and total cash**.
+
+**Sensitivity:** the margin gained from the model moves by ±68% when the share or cost of non-payers moves by ±20%, and by ∓48% when the margin of paying customers changes. A table also shows how the best threshold shifts: with 20% more non-payers, holding from 50% becomes the best option. The threshold should be reviewed whenever customer quality changes.
+
 Full results: [`results/results.md`](results/results.md).
 
 ## Run it
@@ -73,5 +94,6 @@ fraud/explore.py      data quality and correlations
 fraud/models.py       5 classifiers x 5 feature sets, cross-validation, out-of-fold scores
 fraud/decision.py     confusion-matrix economics, threshold sweep, three-way policy
 fraud/next_steps.py   decision-tree rules, pre-authorisation, CQS clusters, box composition
+fraud/scenarios.py    scenario table (% vs. base case) and sensitivity analysis
 run_analysis.py       runs everything and writes results/
 ```

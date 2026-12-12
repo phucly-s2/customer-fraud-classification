@@ -124,3 +124,35 @@ Three-way policy:
 | Q2 | 7 items: 3 low / 4 mid | $50.5 | 8 items: 0 low / 5 mid / 3 high | $69.3 | +37% |
 | Q3 | 7 items: 3 low / 4 mid | $28.2 | 8 items: 0 low / 8 mid / 0 high | $35.4 | +25% |
 | Q4 | 7 items: 3 low / 4 mid | $-6.0 | 5 items: 5 low / 0 mid / 0 high | $-1.9 | loss reduced |
+
+## 5. Scenario analysis (% change vs. base case)
+
+Population: discounted-fee cohorts the model can score. Higher-fee scenario assumes half the acquisition with the customer mix of full-price cohorts.
+
+| Scenario | Customers | Revenue | Margin | AOV | Margin per customer | Unpaid balance | 6-month LTV |
+|---|---|---|---|---|---|---|---|
+| Base: discounted fee, ship all | 11,113 | $702k | $191k | $63 | $17 | $232k | $1,411k |
+| Higher fee (50% of volume) | -50% | -39% | **-18%** | +21% | +64% | -68% | -37% |
+| Discounted fee + hold p ≥ 70% | -6% | -2% | **+4%** | +4% | +11% | -9% | -2% |
+| Discounted fee + hold p ≥ 60% | -13% | -6% | **+5%** | +8% | +21% | -18% | -5% |
+| Discounted fee + hold p ≥ 50% | -25% | -14% | **+4%** | +15% | +38% | -34% | -12% |
+| Discounted fee + hold p ≥ 40% | -42% | -28% | **-5%** | +24% | +63% | -53% | -25% |
+| Discounted fee + hold p ≥ 30% | -61% | -47% | **-23%** | +36% | +96% | -73% | -44% |
+
+## 6. Sensitivity of the model's margin gain (hold p ≥ 55%, assumptions ±20%)
+
+| Assumption | -20% | Base | +20% |
+|---|---|---|---|
+| Share of non-payers | $3,301 (-68%) | $10,223 | $17,145 (+68%) |
+| Loss per non-payer | $3,301 (-68%) | $10,223 | $17,145 (+68%) |
+| Margin per paying customer | $15,100 (+48%) | $10,223 | $5,346 (-48%) |
+
+Margin gain by threshold when the share of non-payers changes:
+
+| Non-payers | p ≥ 30% | p ≥ 40% | p ≥ 50% | p ≥ 60% | p ≥ 70% |
+|---|---|---|---|---|---|
+| -20% non-payers | $-90,303 | $-29,076 | $-835 | $5,159 | $5,904 |
+| -10% non-payers | $-79,875 | $-21,750 | $3,815 | $7,653 | $7,133 |
+| base | $-69,448 | $-14,425 | $8,465 | $10,147 | $8,362 |
+| +10% non-payers | $-59,020 | $-7,100 | $13,116 | $12,641 | $9,591 |
+| +20% non-payers | $-48,592 | $226 | $17,766 | $15,135 | $10,820 |

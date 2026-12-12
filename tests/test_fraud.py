@@ -50,3 +50,12 @@ def test_rules_and_box_simulation():
     assert abs(rules["share"].sum() - 1) < 1e-9
     best = best_box_per_cluster().set_index("cluster")
     assert best.loc["Q1", "best_margin"] > best.loc["Q4", "best_margin"]
+
+
+def test_scenarios_are_relative_to_base_and_sensitivity_moves_the_right_way():
+    from fraud.scenarios import margin_gain, scenario_table
+    s = _scored(n=4000)
+    _, pct = scenario_table(s)
+    assert (pct.iloc[0] == 0).all()
+    assert pct.loc["Discounted fee + hold p ≥ 30%", "customers"] < pct.loc["Discounted fee + hold p ≥ 70%", "customers"] <= 0
+    assert margin_gain(s, 0.5, loss=1.2) > margin_gain(s, 0.5) > margin_gain(s, 0.5, loss=0.8)
