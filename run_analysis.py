@@ -88,8 +88,9 @@ md += ["", "### Customer Quality Score (CQS) clusters", "", "| Cluster | Share |
 md += [f"| {i} | {r.share:.0%} | {r.ftc_rate:.0%} | ${r.aov:,.0f} | ${r.margin:,.0f} | ${r.ltv_m6:,.0f} |" for i, r in cluster_kpis(scored).iterrows()]
 md += ["", "### Box composition by cluster (simulation, illustrative assumptions)", "",
        "| Cluster | Base box | Base margin | Best box | Best margin | Uplift |", "|---|---|---|---|---|---|"]
-md += [f"| {r.cluster} | {r.base_box} | ${r.base_margin:,.1f} | {r.best_box} | ${r.best_margin:,.1f} | {f"{r.uplift:+.0%}" if r.base_margin > 0 else "loss reduced"} |"
-       for r in best_box_per_cluster().itertuples()]
+for r in best_box_per_cluster().itertuples():
+    uplift = f"{r.uplift:+.0%}" if r.base_margin > 0 else "loss reduced"
+    md.append(f"| {r.cluster} | {r.base_box} | ${r.base_margin:,.1f} | {r.best_box} | ${r.best_margin:,.1f} | {uplift} |")
 (OUT / "results.md").write_text("\n".join(md) + "\n")
 print("\n".join(md))
 
