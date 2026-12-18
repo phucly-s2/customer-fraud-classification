@@ -18,6 +18,15 @@ md = []
 df = generate()
 md += [f"# Results (synthetic data: {len(df):,} customers, {df['ftc'].mean():.0%} fail-to-charge)", ""]
 
+# 0. the problem: a discounted sign-up fee scales acquisition but brings weaker customers
+promo = df.groupby(np.where(df["cohort_month"].dt.month <= 5, "Discounted fee (Jan-May)", "Full fee (Jun-Dec)")).agg(
+    customers=("ftc", "size"), ftc_rate=("ftc", "mean"), aov=("aov", "mean"), margin=("margin", "mean"), ltv_m6=("ltv_m6", "mean"))
+md += ["## 0. The problem: scale vs. customer quality", "",
+       "| Cohorts | Customers | FTC rate | AOV | Margin per customer | LTV M6 |", "|---|---|---|---|---|---|"]
+md += [f"| {i} | {int(r.customers):,} | {r.ftc_rate:.0%} | ${r.aov:,.0f} | ${r.margin:,.0f} | ${r.ltv_m6:,.0f} |" for i, r in promo.iterrows()]
+md += ["", "The cheaper entry brings more customers but a much higher fail-to-charge rate. The question: can we keep "
+       "the volume and screen out the riskiest customers before shipping?", ""]
+
 # 1. data quality and correlations
 md += ["## 1. Third-party data: quality and correlation", "", "| Bureau field | Missing |", "|---|---|"]
 md += [f"| {k} | {v:.0%} |" for k, v in null_share(df).items()]
@@ -133,3 +142,61 @@ md += ["", "Margin gain by threshold when the share of non-payers changes:", "",
 md += [f"| {i} | " + " | ".join(f"${v:,.0f}" for v in r) + " |" for i, r in grid.iterrows()]
 (OUT / "results.md").write_text("\n".join(md) + "\n")
 print("\n".join(md[-25:]))
+
+# 7. strategy toolkit: cost matrix, action ladder, rollout
+from fraud.decision import action_ladder, break_even_probability, cost_matrix
+from fraud.next_steps import ROLLOUT, ab_test_size
+
+cm = cost_matrix(scored)
+be = break_even_probability(scored)
+md += ["", "## 7. Strategy toolkit", "", "### Cost matrix (average per customer)", "",
+       "| Customer | AOV | First-box margin | LTV M6 |", "|---|---|---|---|"]
+md += [f"| {i} | ${r.aov:,.0f} | ${r.margin:,.0f} | ${r.ltv_m6:,.0f} |" for i, r in cm.iterrows()]
+md += ["", f"Holding a non-payer avoids ${-cm.loc['fails to pay', 'margin']:,.0f}; holding a payer gives up "
+       f"${cm.loc['pays', 'margin']:,.0f} now and ${cm.loc['pays', 'ltv_m6']:,.0f} of 6-month revenue. "
+       f"Break-even on first-box margin: hold only when p > **{be:.0%}** (a rule of thumb; the threshold sweep in section 3 uses each customer's actual values).", "",
+       "### Action ladder", "", "| FTC probability | Share of customers | Actual FTC rate | Good customers in band | Action |", "|---|---|---|---|---|"]
+lad = action_ladder(scored)
+md += [f"| {iv.left:.0%}-{iv.right:.0%} | {r.share:.1%} | {r.ftc_rate:.0%} | {r.good_customers_share:.1%} | {r.action} |" for iv, r in lad.iterrows()]
+fig, ax = plt.subplots(figsize=(7.5, 4), dpi=150)
+labels = [f"{iv.left:.0%}" for iv in lad.index]
+good = lad["good_customers_share"] * 100
+bad = lad["share"] * 100 - good
+ax.bar(labels, good, color=BLUE, label="Pays", width=0.7)
+ax.bar(labels, bad, bottom=good, color=ORANGE, label="Fails to pay", width=0.7)
+for i, (a, h) in enumerate(zip(lad["action"], lad["share"] * 100)):
+    ax.text(i, h + 0.4, {"ship": "ship", "extra payment check": "check", "don't ship": "hold"}[a], ha="center", fontsize=7, color=GREY)
+ax.set_xlabel("FTC probability band (from)"); ax.set_ylabel("% of customers")
+ax.set_title("Who sits in each risk band, and what we do with them", fontsize=10)
+ax.legend(frameon=False, fontsize=8); ax.spines[["top", "right"]].set_visible(False)
+fig.tight_layout(); fig.savefig(OUT / "action_ladder.png")
+
+ab = ab_test_size(scored, best.threshold)
+md += ["", "### Rollout", "", "| Stage | What happens |", "|---|---|"] + [f"| {a} | {b} |" for a, b in ROLLOUT]
+md += ["", f"A/B test sizing (hold p ≥ {best.threshold:.0%}): uplift of ${ab['uplift_per_customer']:,.2f} margin per customer against a "
+       f"standard deviation of ${ab['sd']:,.0f} needs **{ab['n_per_arm']:,} customers per arm** (5% significance, 80% power). "
+       "The money effect is small against customer-level noise, so the test should run on the FTC rate first and confirm margin over a longer window."]
+
+# 8. go / no-go review of the bureau data
+from fraud import review
+
+later = generate(n=20_000, seed=8, start="2024-03-01", bureau_noise=0.6)
+dq, stab = review.data_quality(df), review.signal_stability(df, later)
+prev = review.prevention(scored, best.threshold)
+money = review.roi(scored, best.threshold, looked_up=int(df["bureau_matched"].sum()))
+card = review.scorecard(dq, stab, prev, money)
+pre = review.preauth_review(df)
+md += ["", f"## 8. Go / no-go review of the bureau data (hold p ≥ {best.threshold:.0%})", "",
+       "| Area | Criterion | Result | Pass |", "|---|---|---|---|"]
+md += [f"| {r.area} | {r.criterion} | {r.result} | {'✓' if r.passed else '✗'} |" for r in card.itertuples()]
+md += ["", f"**Verdict:** {review.verdict(card)}", "",
+       "Signal stability (Spearman correlation with FTC):", "", "| Field | Test period | Later period | Kept |", "|---|---|---|---|"]
+md += [f"| {i} | {r.test_period:+.2f} | {r.later_period:+.2f} | {r.kept:.0%} |" for i, r in stab.iterrows()]
+md += ["", f"Prevention: the policy stops {prev['prevented_share_of_customers']:.1%} of customers out of a {prev['ftc_rate']:.0%} FTC rate "
+       f"({prev['prevented_share_of_ftc']:.0%} of the problem), while holding {prev['good_held_share_of_customers']:.1%} of customers who would have paid.", "",
+       f"Pre-authorisation alone: {pre['fail_share']:.0%} of customers fail the hold; among those who pass, the FTC rate is still "
+       f"{pre['ftc_rate_after_preauth']:.0%} (vs. {pre['ftc_rate_without_preauth']:.0%}), so {pre['ftc_left_after_preauth']:.0%} of non-payers get through.", "",
+       "Data cost vs. net margin gained (illustrative prices per lookup):", "", "| Pricing | Net margin gain | Data cost | ROI |", "|---|---|---|---|"]
+md += [f"| {i} | ${r.net_margin_gain:,.0f} | ${r.data_cost:,.0f} | {r.roi:.1f}x |" for i, r in money.iterrows()]
+(OUT / "results.md").write_text("\n".join(md) + "\n")
+print("\n".join(md[-45:]))

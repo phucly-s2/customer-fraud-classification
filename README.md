@@ -9,10 +9,22 @@ Predicts, **before the first box is shipped**, how likely a new subscription cus
 | Source | Features |
 |---|---|
 | **Internal, pre-purchase** | Sign-up cohort, age, region, card type, number of card attempts, payment-processor risk score |
-| **Third-party credit bureau** (e.g. Experian), matched on name / address / email | Household lifestyle segment, presence of a credit card, credit risk score, income range, apparel spend range, online frequent shopper |
+| **Third-party credit bureau**, matched on name / address / email | Household lifestyle segment, presence of a credit card, credit risk score, income range, apparel spend range, online frequent shopper |
 | **Outcome** | FTC flag, first-box AOV, margin, unpaid balance, 6-month LTV |
 
 ## Process
+
+The work follows two decks' worth of steps: a **strategy** (why screen customers, how to turn a score into decisions, how to roll it out) and a **go / no-go review** (is the bureau data still worth paying for?).
+
+### 0. The problem: scale vs. customer quality
+A discounted sign-up fee brings more customers, but weaker ones:
+
+| Cohorts | FTC rate | AOV | Margin per customer | LTV M6 |
+|---|---|---|---|---|
+| Discounted fee | 37% | $63 | $17 | $128 |
+| Full fee | 23% | $76 | $28 | $161 |
+
+The question: can we keep the volume and screen out the riskiest customers before shipping?
 
 ### 1. Is the third-party data worth it? (`fraud/explore.py`)
 - **Data quality:** the share of missing values per field. About 10% of customers aren't matched at all, and some fields (spend range, online shopper) are much emptier than others.
@@ -76,6 +88,42 @@ Every option is expressed as a **% change vs. the base case** (discounted sign-u
 
 **Sensitivity:** the margin gained from the model moves by ±68% when the share or cost of non-payers moves by ±20%, and by ∓48% when the margin of paying customers changes. A table also shows how the best threshold shifts: with 20% more non-payers, holding from 50% becomes the best option. The threshold should be reviewed whenever customer quality changes.
 
+### 6. Strategy toolkit (`fraud/decision.py`, `fraud/next_steps.py`)
+
+**Cost matrix, per customer.** Holding a non-payer avoids a $24 loss. Holding a payer gives up $43 of margin now and $198 of 6-month revenue. Break-even: hold only when the probability is above **64%** (first-box margin only). It's a quick sanity check on the threshold sweep.
+
+**Action ladder.** Every 10-point probability band gets an action, and shows how many good customers sit in it:
+
+![Action ladder](results/action_ladder.png)
+
+**Rollout:**
+
+| Stage | What happens |
+|---|---|
+| Shadow | Score every new customer but don't act; compare predictions with outcomes |
+| Experiment | A/B test the policy on a random share of new customers |
+| Scale | Roll out if margin per customer wins; keep a small hold-out |
+| Check & balance | Monthly precision, recall and FTC rate per band; review the threshold and retrain on drift |
+
+A/B sizing: the margin uplift ($0.46 per customer) is tiny against customer-level noise ($34), so detecting it needs about **89,000 customers per arm**. The test should read the FTC rate first and confirm margin over a longer window.
+
+### 7. Go / no-go review of the bureau data (`fraud/review.py`)
+The decision criteria are written down **before** looking at the results, with explicit pass marks:
+
+| Area | Criterion | Result | Pass |
+|---|---|---|---|
+| Data quality | Important fields filled | 3.2% missing | ✓ |
+| Data quality | Agrees with our own payment-risk score | corr +0.38 | ✓ |
+| Prediction | Signal holds on newer customers | 83% of test-period correlation kept | ✓ |
+| Prediction | Enough of the problem prevented | 24% of FTC customers | ✗ |
+| Prediction | Mistakes cost less than they save | 70% of the savings lost on good customers | ✓ |
+| Cost-benefit | Pays for itself, stand-alone price (A) | ROI 0.5x | ✗ |
+| Cost-benefit | Pays for itself, bundled price (B) | ROI 1.1x | ✗ |
+
+**Verdict: no-go as a blocking model.** The bureau data is clean, agrees with internal data and still predicts on newer customers. But the policy stops only 7% of customers out of a 30% FTC rate, and the margin it saves doesn't cover the data bill at either price. **Pre-authorisation alone** isn't the answer either: 45% of non-payers pass the card hold. The data is still useful for softer uses, such as segmentation and box personalisation, if the price allows.
+
+The "later period" is simulated with `generate(bureau_noise=0.6)`, which blurs the bureau records without changing who pays. Prices A and B are illustrative placeholders.
+
 Full results: [`results/results.md`](results/results.md).
 
 ## Run it
@@ -83,7 +131,7 @@ Full results: [`results/results.md`](results/results.md).
 ```bash
 pip install -r requirements.txt
 python -m pytest -q
-python run_analysis.py      # ~2 minutes: all tables and charts in results/
+python run_analysis.py      # ~1 minute: all tables and charts in results/
 ```
 
 ## Structure
@@ -92,8 +140,9 @@ python run_analysis.py      # ~2 minutes: all tables and charts in results/
 fraud/data.py         synthetic customers: internal + bureau features, outcomes
 fraud/explore.py      data quality and correlations
 fraud/models.py       5 classifiers x 5 feature sets, cross-validation, out-of-fold scores
-fraud/decision.py     confusion-matrix economics, threshold sweep, three-way policy
-fraud/next_steps.py   decision-tree rules, pre-authorisation, CQS clusters, box composition
+fraud/decision.py     confusion-matrix economics, cost matrix, threshold sweep, action ladder
+fraud/next_steps.py   decision-tree rules, pre-authorisation, CQS clusters, box composition, rollout, A/B sizing
 fraud/scenarios.py    scenario table (% vs. base case) and sensitivity analysis
+fraud/review.py       go / no-go scorecard: data quality, signal stability, prevention, ROI
 run_analysis.py       runs everything and writes results/
 ```

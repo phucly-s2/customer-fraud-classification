@@ -1,5 +1,14 @@
 # Results (synthetic data: 40,000 customers, 30% fail-to-charge)
 
+## 0. The problem: scale vs. customer quality
+
+| Cohorts | Customers | FTC rate | AOV | Margin per customer | LTV M6 |
+|---|---|---|---|---|---|
+| Discounted fee (Jan-May) | 19,959 | 37% | $63 | $17 | $128 |
+| Full fee (Jun-Dec) | 20,041 | 23% | $76 | $28 | $161 |
+
+The cheaper entry brings more customers but a much higher fail-to-charge rate. The question: can we keep the volume and screen out the riskiest customers before shipping?
+
 ## 1. Third-party data: quality and correlation
 
 | Bureau field | Missing |
@@ -156,3 +165,73 @@ Margin gain by threshold when the share of non-payers changes:
 | base | $-69,448 | $-14,425 | $8,465 | $10,147 | $8,362 |
 | +10% non-payers | $-59,020 | $-7,100 | $13,116 | $12,641 | $9,591 |
 | +20% non-payers | $-48,592 | $226 | $17,766 | $15,135 | $10,820 |
+
+## 7. Strategy toolkit
+
+### Cost matrix (average per customer)
+
+| Customer | AOV | First-box margin | LTV M6 |
+|---|---|---|---|
+| pays | $92 | $43 | $198 |
+| fails to pay | $19 | $-24 | $19 |
+
+Holding a non-payer avoids $24; holding a payer gives up $43 now and $198 of 6-month revenue. Break-even on first-box margin: hold only when p > **64%** (a rule of thumb; the threshold sweep in section 3 uses each customer's actual values).
+
+### Action ladder
+
+| FTC probability | Share of customers | Actual FTC rate | Good customers in band | Action |
+|---|---|---|---|---|
+| 0%-10% | 13.2% | 8% | 12.2% | ship |
+| 10%-20% | 22.6% | 15% | 19.2% | ship |
+| 20%-30% | 20.4% | 26% | 15.1% | ship |
+| 30%-40% | 16.1% | 35% | 10.5% | ship |
+| 40%-50% | 12.0% | 44% | 6.7% | extra payment check |
+| 50%-60% | 7.6% | 54% | 3.5% | extra payment check |
+| 60%-70% | 4.4% | 60% | 1.8% | extra payment check |
+| 70%-80% | 2.4% | 70% | 0.7% | extra payment check |
+| 80%-90% | 1.1% | 81% | 0.2% | don't ship |
+| 90%-100% | 0.1% | 97% | 0.0% | don't ship |
+
+### Rollout
+
+| Stage | What happens |
+|---|---|
+| Shadow | Score every new customer but don't act; compare predictions with what actually happens. |
+| Experiment | A/B test: the policy on a random share of new customers, everyone else shipped as usual. |
+| Scale | Roll out to all customers if the test group's margin per customer wins; keep a small hold-out. |
+| Check & balance | Monthly: precision, recall, FTC rate per band and threshold review; retrain on drift. |
+
+A/B test sizing (hold p ≥ 55%): uplift of $0.46 margin per customer against a standard deviation of $34 needs **88,641 customers per arm** (5% significance, 80% power). The money effect is small against customer-level noise, so the test should run on the FTC rate first and confirm margin over a longer window.
+
+## 8. Go / no-go review of the bureau data (hold p ≥ 55%)
+
+| Area | Criterion | Result | Pass |
+|---|---|---|---|
+| Data quality | Important fields filled | 3.2% missing | ✓ |
+| Data quality | Agrees with our own risk score | corr +0.38 | ✓ |
+| Prediction | Signal holds on newer customers | 83% of test-period correlation kept | ✓ |
+| Prediction | Enough of the problem prevented | 24% of FTC customers | ✗ |
+| Prediction | Mistakes cost less than they save | $24,386 lost on good customers vs. $34,609 saved (70%) | ✓ |
+| Cost-benefit | Pays for itself (stand-alone price) | ROI 0.5x | ✗ |
+| Cost-benefit | Pays for itself (bundled price) | ROI 1.1x | ✗ |
+
+**Verdict:** No-go as a blocking model. Failed: enough of the problem prevented; pays for itself (stand-alone price); pays for itself (bundled price). Keep the data only for softer uses (segmentation, box personalisation), and only at a price it can pay for.
+
+Signal stability (Spearman correlation with FTC):
+
+| Field | Test period | Later period | Kept |
+|---|---|---|---|
+| credit_risk_score | +0.26 | +0.21 | 80% |
+| income_range | -0.29 | -0.24 | 83% |
+| household_segment | -0.31 | -0.27 | 87% |
+
+Prevention: the policy stops 7.2% of customers out of a 30% FTC rate (24% of the problem), while holding 4.2% of customers who would have paid.
+
+Pre-authorisation alone: 19% of customers fail the hold; among those who pass, the FTC rate is still 17% (vs. 30%), so 45% of non-payers get through.
+
+Data cost vs. net margin gained (illustrative prices per lookup):
+
+| Pricing | Net margin gain | Data cost | ROI |
+|---|---|---|---|
+| Stand-alone (A) | $10,223 | $21,632 | 0.5x |
+| Bundled (B) | $10,223 | $9,013 | 1.1x |

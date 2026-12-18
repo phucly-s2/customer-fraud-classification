@@ -18,10 +18,12 @@ REGIONS = ["Northeast", "Southeast", "Midwest", "Southwest", "West"]
 SEGMENTS = list("ABCDEFGHIJK")   # lifestyle household segments
 
 
-def generate(n: int = 40_000, seed: int = 3) -> pd.DataFrame:
+def generate(n: int = 40_000, seed: int = 3, start: str = "2023-01-01", bureau_noise: float = 0.0) -> pd.DataFrame:
+    """`start` sets the first cohort month. `bureau_noise` > 0 blurs the link between bureau fields and the
+    customer (stale or poorly matched records), to simulate a later period where the bureau signal has weakened."""
     rng = np.random.default_rng(seed)
     q = rng.normal(0, 1, n)                                   # hidden customer quality
-    cohort = pd.to_datetime("2023-01-01") + pd.to_timedelta(rng.integers(0, 12, n) * 30, "D")
+    cohort = pd.to_datetime(start) + pd.to_timedelta(rng.integers(0, 12, n) * 30, "D")
     cohort = cohort.to_period("M").to_timestamp()
     promo = (cohort.month <= 5).astype(int)                   # a discounted sign-up fee attracts weaker customers
     q = q - 0.35 * promo
@@ -40,6 +42,13 @@ def generate(n: int = 40_000, seed: int = 3) -> pd.DataFrame:
     income = np.clip(np.round(5 + 1.6 * q + rng.normal(0, 1.6, n)), 1, 9)
     spend = np.clip(np.round(3.5 + 0.9 * q + rng.normal(0, 1.2, n)), 1, 6)
     online = (rng.random(n) < 0.45 + 0.1 * np.tanh(q)).astype(float)
+    if bureau_noise > 0:                                       # separate generator: the default data stays identical
+        r2 = np.random.default_rng(seed + 1000)
+        seg_score = seg_score + r2.normal(0, 1.2 * bureau_noise, n)
+        segment = np.array(SEGMENTS)[np.clip(((seg_score + 2.5) / 5 * len(SEGMENTS)).astype(int), 0, len(SEGMENTS) - 1)]
+        credit_risk = np.clip(np.round(credit_risk + r2.normal(0, 200 * bureau_noise, n)), 100, 999)
+        income = np.clip(np.round(income + r2.normal(0, 2.0 * bureau_noise, n)), 1, 9)
+        spend = np.clip(np.round(spend + r2.normal(0, 1.5 * bureau_noise, n)), 1, 6)
 
     df = pd.DataFrame({
         "customer_id": np.arange(1, n + 1), "cohort_month": cohort, "age": age, "region": region,

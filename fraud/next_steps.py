@@ -121,3 +121,23 @@ def best_box_per_cluster() -> pd.DataFrame:
                      "best_box": f"{int(top['items'])} items: {int(top['low'])} low / {int(top['mid'])} mid / {int(top['high'])} high",
                      "best_margin": top["expected_margin"], "uplift": top["expected_margin"] / base["expected_margin"] - 1})
     return pd.DataFrame(best)
+
+
+ROLLOUT = [
+    ("Shadow", "Score every new customer but don't act; compare predictions with what actually happens."),
+    ("Experiment", "A/B test: the policy on a random share of new customers, everyone else shipped as usual."),
+    ("Scale", "Roll out to all customers if the test group's margin per customer wins; keep a small hold-out."),
+    ("Check & balance", "Monthly: precision, recall, FTC rate per band and threshold review; retrain on drift."),
+]
+
+
+def ab_test_size(scored: pd.DataFrame, threshold: float, alpha: float = 0.05, power: float = 0.8) -> dict:
+    """Customers needed per arm to detect the policy's uplift in margin per customer (two-sided z-test)."""
+    from scipy.stats import norm
+    held = scored["ftc_probability"] >= threshold
+    control = scored["margin"]
+    treated = scored["margin"].where(~held, 0.0)        # held customers: no box, no margin, no loss
+    delta = treated.mean() - control.mean()
+    sd = np.sqrt((control.var() + treated.var()) / 2)
+    n = 2 * ((norm.ppf(1 - alpha / 2) + norm.ppf(power)) * sd / delta) ** 2 if delta else np.inf
+    return {"uplift_per_customer": delta, "sd": sd, "n_per_arm": int(np.ceil(n))}

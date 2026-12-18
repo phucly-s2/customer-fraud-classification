@@ -59,3 +59,52 @@ def test_scenarios_are_relative_to_base_and_sensitivity_moves_the_right_way():
     assert (pct.iloc[0] == 0).all()
     assert pct.loc["Discounted fee + hold p ≥ 30%", "customers"] < pct.loc["Discounted fee + hold p ≥ 70%", "customers"] <= 0
     assert margin_gain(s, 0.5, loss=1.2) > margin_gain(s, 0.5) > margin_gain(s, 0.5, loss=0.8)
+
+
+from fraud import review
+from fraud.decision import action_ladder, break_even_probability, cost_matrix
+from fraud.next_steps import ab_test_size
+
+
+def test_bureau_noise_weakens_signal_without_changing_default_data():
+    a, b = generate(n=3000), generate(n=3000)
+    assert a.drop(columns="cohort_month").equals(b.drop(columns="cohort_month"))
+    later = generate(n=3000, bureau_noise=0.8)
+    stab = review.signal_stability(a, later)
+    assert (stab["kept"] < 1).all()
+    assert (later["ftc"] == a["ftc"]).all()            # outcomes unchanged: only the bureau view is blurred
+
+
+def test_break_even_and_cost_matrix():
+    s = _scored()
+    cm = cost_matrix(s)
+    assert cm.loc["pays", "margin"] > 0 > cm.loc["fails to pay", "margin"]
+    good, loss = cm.loc["pays", "margin"], -cm.loc["fails to pay", "margin"]
+    assert np.isclose(break_even_probability(s), good / (good + loss))
+
+
+def test_action_ladder_covers_everyone_in_order():
+    lad = action_ladder(_scored(), check_from=0.4, block_from=0.8)
+    assert lad["customers"].sum() == 2000
+    assert list(lad["action"].iloc[[0, 5, 9]]) == ["ship", "extra payment check", "don't ship"]
+
+
+def test_scorecard_and_verdict():
+    s = _scored()
+    dq = review.data_quality(generate(n=3000))
+    stab = review.signal_stability(generate(n=3000), generate(n=3000, bureau_noise=0.3))
+    prev = review.prevention(s, 0.6)
+    assert 0 < prev["prevented_share_of_ftc"] <= 1
+    cheap = review.roi(s, 0.6, looked_up=10, prices=review.Prices(standalone=0.01, bundled=0.01))
+    card = review.scorecard(dq, stab, prev, cheap, review.Limits(min_ftc_prevented=0, max_mistake_cost=10))
+    assert card["passed"].all() and review.verdict(card).startswith("Go")
+    pricey = review.roi(s, 0.6, looked_up=10**7)
+    card = review.scorecard(dq, stab, prev, pricey)
+    assert review.verdict(card).startswith("No-go")
+
+
+def test_ab_test_size_needs_fewer_customers_for_a_looser_test():
+    s = _scored()
+    strict = ab_test_size(s, 0.6, alpha=0.01, power=0.9)
+    loose = ab_test_size(s, 0.6, alpha=0.10, power=0.7)
+    assert 0 < loose["n_per_arm"] < strict["n_per_arm"]

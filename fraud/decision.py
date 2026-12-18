@@ -47,3 +47,30 @@ def action_bands(scored: pd.DataFrame, check_from: float, block_from: float) -> 
     return scored.assign(action=action).groupby("action").agg(
         customers=("ftc", "size"), share=("ftc", lambda s: len(s) / len(scored)), ftc_rate=("ftc", "mean"),
         avg_margin=("margin", "mean"))
+
+
+def cost_matrix(scored: pd.DataFrame) -> pd.DataFrame:
+    """Average value per customer behind each decision: what a hold saves on a non-payer, what it costs on a payer."""
+    g = scored.groupby("ftc").agg(aov=("aov", "mean"), margin=("margin", "mean"), ltv_m6=("ltv_m6", "mean"))
+    g.index = g.index.map({0: "pays", 1: "fails to pay"})
+    return g
+
+
+def break_even_probability(scored: pd.DataFrame) -> float:
+    """Hold a customer when p x loss avoided > (1 - p) x margin given up, i.e. p > margin / (margin + loss).
+    Uses first-box margin only; adding the paying customer's future margin pushes the threshold up."""
+    m = cost_matrix(scored)
+    good, loss = m.loc["pays", "margin"], -m.loc["fails to pay", "margin"]
+    return float(good / (good + loss))
+
+
+def action_ladder(scored: pd.DataFrame, check_from: float = 0.4, block_from: float = 0.8,
+                  edges=np.round(np.arange(0, 1.01, 0.1), 1)) -> pd.DataFrame:
+    """For each 10-point band of FTC probability: how many customers, how many are actually good, and the action."""
+    band = pd.cut(scored["ftc_probability"], edges, include_lowest=True, right=False)
+    g = scored.groupby(band, observed=False).agg(customers=("ftc", "size"), ftc_rate=("ftc", "mean"))
+    g["share"] = g["customers"] / len(scored)
+    g["good_customers_share"] = scored.assign(b=band).query("ftc == 0").groupby("b", observed=False).size() / len(scored)
+    lower = np.array([iv.left for iv in g.index])
+    g["action"] = np.select([lower < check_from, lower < block_from], ["ship", "extra payment check"], "don't ship")
+    return g
