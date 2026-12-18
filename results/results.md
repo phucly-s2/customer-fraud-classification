@@ -235,3 +235,32 @@ Data cost vs. net margin gained (illustrative prices per lookup):
 |---|---|---|---|
 | Stand-alone (A) | $10,223 | $21,632 | 0.5x |
 | Bundled (B) | $10,223 | $9,013 | 1.1x |
+
+## 9. The two trade-offs
+
+### Coverage vs. accuracy (best model per feature set)
+
+| Features | Best model | Customers covered | Accuracy | AUC | Recall at 0.5 |
+|---|---|---|---|---|---|
+| V1 | xgboost | 100% | 0.721 | 0.698 | 0.23 |
+| V2 | logistic_regression | 85% | 0.728 | 0.724 | 0.29 |
+| V3 | logistic_regression | 72% | 0.728 | 0.723 | 0.29 |
+| V4 | logistic_regression | 56% | 0.726 | 0.726 | 0.29 |
+| V5 | logistic_regression | 56% | 0.732 | 0.737 | 0.31 |
+
+| Option | Customers covered | AUC |
+|---|---|---|
+| Rich model only (V5) | 56% | 0.733 |
+| Cascade (V5, else V1) | 100% | 0.717 |
+
+### Better average KPIs vs. less total cash (threshold)
+
+| Policy | Customers | AOV | Margin per customer | Total revenue | Total margin | Revenue lost per $1 of AOV gained |
+|---|---|---|---|---|---|---|
+| ship everyone | 22,354 | $70 | $23 | $1,561k | $509k | - |
+| hold p ≥ 80% | 22,089 | $70 | $23 | $1,556k | $513k | $7.3k |
+| hold p ≥ 70% | 21,552 | $72 | $24 | $1,542k | $517k | $10.8k |
+| hold p ≥ 60% | 20,561 | $73 | $25 | $1,506k | $519k | $16.0k |
+| hold p ≥ 50% | 18,866 | $76 | $27 | $1,437k | $518k | $19.5k |
+| hold p ≥ 40% | 16,176 | $80 | $31 | $1,301k | $495k | $24.6k |
+| hold p ≥ 30% | 12,568 | $86 | $35 | $1,085k | $440k | $28.9k |

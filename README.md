@@ -38,7 +38,7 @@ Five classifiers are tested: **logistic regression, KNN, decision tree, random f
 ![Model comparison](results/model_comparison.png)
 
 **What the comparison shows:**
-- Bureau data adds signal: AUC rises from about 0.70 with internal data to about 0.73–0.74 combined, but coverage drops to about 56%.
+- Bureau data adds signal: AUC rises from about 0.70 with internal data to about 0.73–0.74 combined, but coverage drops to about 56%. This is **trade-off 1** (see [The two trade-offs](#the-two-trade-offs)).
 - Accuracy alone hides the real issue: at a 0.5 threshold, models catch only 20–30% of FTC customers (low recall).
 
 ### 3. Which threshold? Decided on money, not accuracy (`fraud/decision.py`)
@@ -84,7 +84,7 @@ Every option is expressed as a **% change vs. the base case** (discounted sign-u
 **What it shows:**
 - Raising the fee improves every per-customer KPI, but the lost volume costs 18% of total margin.
 - Keeping the discounted fee and holding only the riskiest customers (p ≥ 50–60%) **grows total margin by about 5%** while cutting unpaid balances by 18–34%.
-- Lower thresholds look great per customer (+96% margin per customer at 30%) but lose too much volume. The trade-off is between **average KPIs and total cash**.
+- Lower thresholds look great per customer (+96% margin per customer at 30%) but lose too much volume. This is **trade-off 2**: average KPIs vs. total cash (see [The two trade-offs](#the-two-trade-offs)).
 
 **Sensitivity:** the margin gained from the model moves by ±68% when the share or cost of non-payers moves by ±20%, and by ∓48% when the margin of paying customers changes. A table also shows how the best threshold shifts: with 20% more non-payers, holding from 50% becomes the best option. The threshold should be reviewed whenever customer quality changes.
 
@@ -126,6 +126,41 @@ The "later period" is simulated with `generate(bureau_noise=0.6)`, which blurs t
 
 Full results: [`results/results.md`](results/results.md).
 
+## The two trade-offs
+
+Two choices drive every result above, and neither has a free answer (`fraud/tradeoffs.py`).
+
+### Trade-off 1: more accurate model vs. fewer customers covered (choosing the features)
+A model can only score customers who have every field it uses. Each bureau field added makes the model more accurate but leaves out more customers whose records are incomplete:
+
+| Features | Customers covered | AUC (best model) | Recall at 0.5 |
+|---|---|---|---|
+| V1: internal only | **100%** | 0.698 | 0.23 |
+| V2: + bureau core | 85% | 0.724 | 0.29 |
+| V3: + online shopper | 72% | 0.723 | 0.29 |
+| V4: + spend range | 56% | 0.726 | 0.29 |
+| V5: internal + all bureau | 56% | **0.737** | 0.31 |
+
+![Coverage vs. accuracy](results/coverage_vs_accuracy.png)
+
+The most accurate model can't be applied to 44% of customers, and those are often the riskiest, since thin bureau records are themselves a warning sign. **A cascade avoids choosing:** score each customer with V5 when they have the data, and fall back to V1 otherwise. It covers 100% of customers with an AUC of 0.717, keeping most of the accuracy gain.
+
+### Trade-off 2: better average KPIs vs. less total cash (choosing the threshold)
+Holding back risky customers removes the weakest customers, so every per-customer KPI improves. But each held customer who would have paid takes their revenue with them:
+
+| Policy | Customers | AOV | Margin per customer | Total revenue | Total margin | Revenue lost per $1 of AOV gained |
+|---|---|---|---|---|---|---|
+| Ship everyone | 22,354 | $70 | $23 | $1,561k | $509k | – |
+| Hold p ≥ 70% | 21,552 | $72 | $24 | $1,542k | $517k | $10.8k |
+| Hold p ≥ 60% | 20,561 | $73 | $25 | $1,506k | **$519k** | $16.0k |
+| Hold p ≥ 50% | 18,866 | $76 | $27 | $1,437k | $518k | $19.5k |
+| Hold p ≥ 40% | 16,176 | $80 | $31 | $1,301k | $495k | $24.6k |
+| Hold p ≥ 30% | 12,568 | $86 | **$35** | $1,085k | $440k | $28.9k |
+
+![KPI vs. cash](results/kpi_vs_cash.png)
+
+Going from 70% to 30% raises margin per customer by about 45%, but cuts total revenue by 30% and total margin by 15%. Each extra $1 of AOV costs more revenue the stricter the threshold gets: $11k at 70%, $29k at 30%. Total margin peaks at 50–60%. That's where the threshold should sit if the goal is cash; a stricter one only makes sense if the goal is a healthier customer base and the lost volume can be replaced.
+
 ## Run it
 
 ```bash
@@ -143,6 +178,7 @@ fraud/models.py       5 classifiers x 5 feature sets, cross-validation, out-of-f
 fraud/decision.py     confusion-matrix economics, cost matrix, threshold sweep, action ladder
 fraud/next_steps.py   decision-tree rules, pre-authorisation, CQS clusters, box composition, rollout, A/B sizing
 fraud/scenarios.py    scenario table (% vs. base case) and sensitivity analysis
+fraud/tradeoffs.py    coverage vs. accuracy (with cascade), per-customer KPIs vs. total cash
 fraud/review.py       go / no-go scorecard: data quality, signal stability, prevention, ROI
 run_analysis.py       runs everything and writes results/
 ```

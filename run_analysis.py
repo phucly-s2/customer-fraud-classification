@@ -200,3 +200,45 @@ md += ["", f"Prevention: the policy stops {prev['prevented_share_of_customers']:
 md += [f"| {i} | ${r.net_margin_gain:,.0f} | ${r.data_cost:,.0f} | {r.roi:.1f}x |" for i, r in money.iterrows()]
 (OUT / "results.md").write_text("\n".join(md) + "\n")
 print("\n".join(md[-45:]))
+
+# 9. the two trade-offs
+from fraud.tradeoffs import cascade_scores, cascade_summary, coverage_accuracy, kpi_vs_cash
+
+ca = coverage_accuracy(cmp)
+casc = cascade_summary(df, cascade_scores(df), scored)
+md += ["", "## 9. The two trade-offs", "", "### Coverage vs. accuracy (best model per feature set)", "",
+       "| Features | Best model | Customers covered | Accuracy | AUC | Recall at 0.5 |", "|---|---|---|---|---|---|"]
+md += [f"| {i} | {r.model} | {r.coverage:.0%} | {r.accuracy:.3f} | {r.auc:.3f} | {r.recall:.2f} |" for i, r in ca.iterrows()]
+md += ["", "| Option | Customers covered | AUC |", "|---|---|---|"]
+md += [f"| {i} | {r.coverage:.0%} | {r.auc:.3f} |" for i, r in casc.iterrows()]
+fig, ax = plt.subplots(figsize=(6.5, 4), dpi=150)
+ax.plot(ca["coverage"] * 100, ca["auc"], color=BLUE, lw=2, marker="o", ms=8)
+for v, r in ca.iterrows():
+    ax.annotate(v, (r.coverage * 100, r.auc), xytext=(6, -12 if v == "V5" else 6), textcoords="offset points", fontsize=8)
+c = casc.loc["Cascade (V5, else V1)"]
+ax.plot(c.coverage * 100, c.auc, marker="D", ms=9, color=ORANGE, ls="none", label="Cascade: V5, else V1")
+ax.set_xlabel("Customers the model can score (%)"); ax.set_ylabel("AUC (higher is better)")
+ax.set_title("More data fields: more accurate, fewer customers covered", fontsize=10)
+ax.legend(frameon=False, fontsize=8, loc="lower left"); ax.spines[["top", "right"]].set_visible(False)
+fig.tight_layout(); fig.savefig(OUT / "coverage_vs_accuracy.png")
+
+kc = kpi_vs_cash(scored)
+md += ["", "### Better average KPIs vs. less total cash (threshold)", "",
+       "| Policy | Customers | AOV | Margin per customer | Total revenue | Total margin | Revenue lost per $1 of AOV gained |",
+       "|---|---|---|---|---|---|---|"]
+md += [f"| {i} | {int(r.customers):,} | ${r.aov:,.0f} | ${r.margin_per_customer:,.0f} | ${r.revenue/1e3:,.0f}k | ${r.margin/1e3:,.0f}k | "
+       + ("-" if np.isnan(r.revenue_lost_per_1_aov) else f"${r.revenue_lost_per_1_aov/1e3:,.1f}k") + " |" for i, r in kc.iterrows()]
+fig, ax = plt.subplots(figsize=(7, 4), dpi=150)
+x = [("all" if t > 1 else f"{t:.0%}") for t in kc["threshold"]]
+base = kc.iloc[0]
+for col, color, lab in [("margin_per_customer", ORANGE, "Margin per customer"), ("margin", BLUE, "Total margin"), ("revenue", GREY, "Total revenue")]:
+    y = (kc[col] / base[col] - 1) * 100
+    ax.plot(x, y, color=color, lw=2, marker="o", ms=4)
+    ax.annotate(lab, (len(x) - 1, y.iloc[-1]), xytext=(6, 0), textcoords="offset points", fontsize=8, color=color, va="center")
+ax.axhline(0, color=GREY, lw=0.8)
+ax.set_xlabel("Hold customers with FTC probability ≥ (all = ship everyone)"); ax.set_ylabel("% change vs. shipping everyone")
+ax.set_title("Stricter threshold: better per-customer KPIs, less total cash", fontsize=10)
+ax.set_xlim(-0.3, len(x) + 1.2); ax.spines[["top", "right"]].set_visible(False)
+fig.tight_layout(); fig.savefig(OUT / "kpi_vs_cash.png")
+(OUT / "results.md").write_text("\n".join(md) + "\n")
+print("\n".join(md[-22:]))

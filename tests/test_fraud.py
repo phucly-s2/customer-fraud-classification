@@ -108,3 +108,12 @@ def test_ab_test_size_needs_fewer_customers_for_a_looser_test():
     strict = ab_test_size(s, 0.6, alpha=0.01, power=0.9)
     loose = ab_test_size(s, 0.6, alpha=0.10, power=0.7)
     assert 0 < loose["n_per_arm"] < strict["n_per_arm"]
+
+
+from fraud.tradeoffs import kpi_vs_cash
+
+
+def test_stricter_threshold_raises_kpis_and_cuts_volume():
+    kc = kpi_vs_cash(_scored(), thresholds=(1.01, 0.8, 0.6))
+    assert kc["customers"].is_monotonic_decreasing and kc["revenue"].is_monotonic_decreasing
+    assert kc.loc["hold p ≥ 60%", "aov_gain"] >= 0 and np.isnan(kc.loc["ship everyone", "revenue_lost_per_1_aov"])
